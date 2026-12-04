@@ -1458,7 +1458,7 @@ wheels = [
 
 [[package]]
 name = "kostyl-toolkit"
-version = "0.2.11"
+version = "0.2.12"
 source = { editable = "." }
 default-groups = ["dev", "ml"]
 dependencies = [
