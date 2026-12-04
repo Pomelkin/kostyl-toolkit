@@ -1,17 +1,21 @@
 from typing import TypedDict
 from typing import Unpack
+from typing import cast
 
 from torch.optim import Optimizer
 from torch.optim.optimizer import ParamsT
 
-from kostyl.ml.configs import OptimizerConfig, AdEMAMixConfig
-from kostyl.ml.configs import Scheduler
 from kostyl.ml.configs import AdamConfig
 from kostyl.ml.configs import AdamWithPrecisionConfig
+from kostyl.ml.configs import AdEMAMixConfig
 from kostyl.ml.configs import MuonConfig
+from kostyl.ml.configs import OptimizerConfig
 from kostyl.ml.configs import ScheduledParamConfig
+from kostyl.ml.configs import Scheduler
 from kostyl.utils import setup_logger
 
+from .optimizers.muon_adamw import MuonAdamW
+from .optimizers.muon_adamw import ParamGroup
 from .schedulers import SCHEDULER_MAPPING
 from .schedulers import CosineScheduler
 from .schedulers import LinearScheduler
@@ -124,7 +128,7 @@ def create_scheduler(
 
 
 def create_optimizer(  # noqa: C901
-    parameters_groups: ParamsT,
+    parameters_groups: ParamsT | list[ParamGroup],
     optimizer_config: OptimizerConfig,
     lr: float,
     weight_decay: float,
@@ -133,7 +137,8 @@ def create_optimizer(  # noqa: C901
     Creates an optimizer based on the configuration.
 
     Args:
-        parameters_groups: Parameter groups for the optimizer.
+        parameters_groups: Parameters or groups for the optimizer. MuonConfig
+            requires a list of groups with ``algorithm`` set to ``"muon"`` or ``"adamw"``.
         optimizer_config: Configuration for the optimizer.
         lr: Learning rate.
         weight_decay: Weight decay.
@@ -142,6 +147,19 @@ def create_optimizer(  # noqa: C901
         An instantiated optimizer.
 
     """
+    if isinstance(optimizer_config, MuonConfig):
+        return MuonAdamW(
+            params=cast(list[ParamGroup], parameters_groups),
+            lr=lr,
+            weight_decay=weight_decay,
+            betas=optimizer_config.second_optimizer.betas,
+            momentum=optimizer_config.momentum,
+            nesterov=optimizer_config.nesterov,
+            ns_coefficients=optimizer_config.ns_coefficients,
+            ns_steps=optimizer_config.ns_steps,
+        )
+
+    parameters_groups = cast(ParamsT, parameters_groups)
     if isinstance(optimizer_config, AdamConfig):
         match optimizer_config.type:
             case "Adam":
@@ -166,18 +184,6 @@ def create_optimizer(  # noqa: C901
                 return optimizer
             case _:
                 raise ValueError(f"Unsupported optimizer type: {optimizer_config.type}")
-    elif isinstance(optimizer_config, MuonConfig):
-        from torch.optim import Muon
-
-        optimizer = Muon(
-            params=parameters_groups,
-            lr=lr,
-            weight_decay=weight_decay,
-            momentum=optimizer_config.momentum,
-            nesterov=optimizer_config.nesterov,
-            ns_coefficients=optimizer_config.ns_coefficients,
-            ns_steps=optimizer_config.ns_steps,
-        )
     elif isinstance(optimizer_config, AdamWithPrecisionConfig):
         try:
             import torchao  # noqa: F401
@@ -266,6 +272,7 @@ def create_optimizer(  # noqa: C901
                 raise ValueError(f"Unsupported optimizer type: {optimizer_config.type}")
     elif isinstance(optimizer_config, AdEMAMixConfig):
         from .optimizers import AdEMAMix
+
         optimizer = AdEMAMix(
             params=parameters_groups,
             lr=lr,

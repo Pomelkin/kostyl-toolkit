@@ -41,11 +41,19 @@ class MuonConfig(StrictPydanticBaseModel):
     """Muon optimizer hyperparameters configuration."""
 
     type: Literal["Muon"]
-    second_optimizer: AdEMAMixConfig | AdamConfig | AdamWithPrecisionConfig
+    second_optimizer: AdamConfig
     momentum: float = 0.95
     nesterov: bool = True
     ns_coefficients: tuple[float, float, float] = (3.4445, -4.7750, 2.0315)
     ns_steps: int = 5
+
+    @model_validator(mode="after")
+    def _validate_second_optimizer(self) -> "MuonConfig":
+        if self.second_optimizer.type not in {"AdamW"}:
+            raise ValueError(
+                f"Muon's second_optimizer must be AdamW, got {self.second_optimizer.type}."
+            )
+        return self
 
 
 OptimizerConfig = AdamConfig | AdamWithPrecisionConfig | MuonConfig | AdEMAMixConfig
